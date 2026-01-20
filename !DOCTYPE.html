@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>今天吃什麼？AI 終極決定</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .option-card { @apply border-2 border-gray-100 rounded-2xl p-3 flex flex-col items-center justify-center transition-all cursor-pointer active:scale-95 bg-white; }
+        .selected { @apply border-orange-500 bg-orange-50 ring-2 ring-orange-100; }
+        .distance-selected { @apply border-green-500 bg-green-50 ring-2 ring-green-100; }
+        * { -webkit-tap-highlight-color: transparent; }
+        body { background-color: #f8fafc; }
+        .decision-highlight { animation: scaleUp 0.5s ease-out; }
+        @keyframes scaleUp {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body class="flex justify-center items-center min-h-screen p-4">
+
+    <div class="bg-white w-full max-w-md rounded-[2.5rem] shadow-2xl p-6 md:p-8">
+        <div class="text-center mb-6">
+            <h1 class="text-2xl font-black text-gray-800 tracking-tight">今天吃什麼？ 🍴</h1>
+            <div id="location-status" class="flex items-center justify-center mt-2 space-x-1">
+                <span class="relative flex h-2 w-2">
+                    <span id="status-ping" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-gray-400 opacity-75"></span>
+                    <span id="status-dot" class="relative inline-flex rounded-full h-2 w-2 bg-gray-500"></span>
+                </span>
+                <p id="location-text" class="text-gray-400 text-[10px] font-mono">正在初始化定位...</p>
+            </div>
+        </div>
+
+        <h2 class="text-gray-800 font-bold mb-3 text-sm ml-1">📍 搜尋範圍</h2>
+        <div class="grid grid-cols-2 gap-3 mb-6">
+            <div id="dist-1" class="option-card distance-selected" onclick="selectDistance(1, '1km')">
+                <span class="text-2xl">🚶</span>
+                <p class="font-bold text-sm mt-1">走路 10 分</p>
+                <p class="text-[10px] text-green-600">1 公里內</p>
+            </div>
+            <div id="dist-2" class="option-card" onclick="selectDistance(2, '4km')">
+                <span class="text-2xl">🛵</span>
+                <p class="font-bold text-sm mt-1">騎車 10 分</p>
+                <p class="text-[10px] text-gray-400">4 公里內</p>
+            </div>
+        </div>
+
+        <h2 class="text-gray-800 font-bold mb-3 text-sm ml-1">🍱 想吃的風格</h2>
+        <div id="style-container" class="grid grid-cols-3 gap-2 mb-8">
+            <div class="option-card selected" onclick="selectStyle(this, '台式料理')">
+                <span class="text-xl">🍚</span><p class="font-bold text-[12px] mt-1 text-orange-600">台式</p>
+            </div>
+            <div class="option-card" onclick="selectStyle(this, '日式料理')">
+                <span class="text-xl">🍣</span><p class="font-bold text-[12px] mt-1">日式</p>
+            </div>
+            <div class="option-card" onclick="selectStyle(this, '韓式料理')">
+                <span class="text-xl">🥘</span><p class="font-bold text-[12px] mt-1">韓式</p>
+            </div>
+            <div class="option-card" onclick="selectStyle(this, '美式料理')">
+                <span class="text-xl">🍔</span><p class="font-bold text-[12px] mt-1">美式</p>
+            </div>
+            <div class="option-card" onclick="selectStyle(this, '義式料理')">
+                <span class="text-xl">🍝</span><p class="font-bold text-[12px] mt-1">義式</p>
+            </div>
+            <div class="option-card" onclick="selectStyle(this, '泰式料理')">
+                <span class="text-xl">🇹🇭</span><p class="font-bold text-[12px] mt-1">泰式</p>
+            </div>
+            <div class="option-card" onclick="selectStyle(this, '越式料理')">
+                <span class="text-xl">🍜</span><p class="font-bold text-[12px] mt-1">越式</p>
+            </div>
+            <div class="option-card" onclick="selectStyle(this, '火鍋')">
+                <span class="text-xl">🍲</span><p class="font-bold text-[12px] mt-1">火鍋</p>
+            </div>
+            <div class="option-card" onclick="selectStyle(this, '隨機')">
+                <span class="text-xl">🎲</span><p class="font-bold text-[12px] mt-1">隨便</p>
+            </div>
+        </div>
+
+        <button id="decide-btn" onclick="decideNow()" class="w-full bg-orange-500 text-white font-bold py-4 rounded-2xl text-lg shadow-lg active:bg-orange-700 transition-all flex flex-col items-center justify-center">
+            <span>幫我決定！</span>
+        </button>
+        <p class="text-center text-gray-400 text-[10px] mt-4">AI 將直接為您指名一間店</p>
+    </div>
+
+    <script>
+        let currentStyle = '台式料理';
+        let currentDistanceLabel = '1km';
+        let userCoords = null;
+        const stylePool = ['台式料理', '日式料理', '韓式料理', '美式料理', '義式料理', '泰式料理', '越式料理', '火鍋', '燒肉', '早午餐'];
+
+        // 初始化定位邏輯
+        window.onload = () => {
+            if (!window.isSecureContext) {
+                updateStatus("安全性限制：請使用 HTTPS 網址", "gray");
+            }
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                        userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+                        updateStatus("GPS 已就緒", "green");
+                    },
+                    (err) => {
+                        const msgs = { 1: "請開啟權限", 2: "收不到訊號", 3: "定位逾時" };
+                        updateStatus(msgs[err.code] || "定位失敗", "gray");
+                    },
+                    { enableHighAccuracy: true, timeout: 8000 }
+                );
+            }
+        };
+
+        function updateStatus(text, color) {
+            const statusText = document.getElementById('location-text');
+            const statusDot = document.getElementById('status-dot');
+            const statusPing = document.getElementById('status-ping');
+            statusText.innerText = text;
+            const colors = { green: 'bg-green-500', gray: 'bg-gray-400', red: 'bg-red-500' };
+            const pings = { green: 'bg-green-400', gray: 'bg-gray-300', red: 'bg-red-400' };
+            statusDot.className = `relative inline-flex rounded-full h-2 w-2 ${colors[color]}`;
+            statusPing.className = `animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${pings[color]}`;
+        }
+
+        function selectStyle(el, style) {
+            document.querySelectorAll('#style-container .option-card').forEach(card => {
+                card.classList.remove('selected');
+                card.querySelector('p').classList.remove('text-orange-600');
+            });
+            el.classList.add('selected');
+            el.querySelector('p').classList.add('text-orange-600');
+            currentStyle = style;
+        }
+
+        function selectDistance(id, distLabel) {
+            document.getElementById('dist-1').classList.remove('distance-selected');
+            document.getElementById('dist-2').classList.remove('distance-selected');
+            const selected = document.getElementById('dist-' + id);
+            selected.classList.add('distance-selected');
+            document.querySelectorAll('[id^="dist-"] p:last-child').forEach(p => p.classList.replace('text-green-600', 'text-gray-400'));
+            selected.querySelector('p:last-child').classList.replace('text-gray-400', 'text-green-600');
+            currentDistanceLabel = distLabel;
+        }
+
+        function decideNow() {
+            const btn = document.getElementById('decide-btn');
+            btn.disabled = true;
+            
+            // AI 決定風格
+            let finalStyle = currentStyle === '隨機' ? 
+                stylePool[Math.floor(Math.random() * stylePool.length)] : currentStyle;
+
+            // AI 決定地圖上的「第幾間」 (1~5)
+            const luckyIndex = Math.floor(Math.random() * 5) + 1;
+            
+            // 視覺回饋
+            btn.innerHTML = `<span class="text-sm">AI 選中了：${finalStyle}</span><span class="text-xl">就吃地圖第 ${luckyIndex} 間！</span>`;
+            btn.classList.replace('bg-orange-500', 'bg-indigo-600');
+            btn.classList.add('decision-highlight');
+
+            // 準備搜尋關鍵字：加入「營業中」與「餐廳」
+            const query = encodeURIComponent(`${finalStyle} 餐廳 營業中`);
+            let mapUrl = `https://www.google.com/maps/search/${query}/`;
+
+            if (userCoords) {
+                // 增加座標參數強化精確度
+                mapUrl += `@${userCoords.lat},${userCoords.lng},15z`;
+            }
+
+            // 延遲跳轉，確保使用者看到 AI 的指示
+            setTimeout(() => {
+                window.location.href = mapUrl;
+                
+                // 3秒後恢復按鈕，以防使用者按返回鍵回來
+                setTimeout(() => {
+                    btn.disabled = false;
+                    btn.innerHTML = "<span>幫我決定！</span>";
+                    btn.classList.replace('bg-indigo-600', 'bg-orange-500');
+                    btn.classList.remove('decision-highlight');
+                }, 3000);
+            }, 2000);
+        }
+    </script>
+</body>
+</html>
